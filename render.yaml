@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: solquant-desk
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: COINGECKO_PRO_API_KEY
+        sync: false
+      - key: COINGECKO_DEMO_API_KEY
+        sync: false

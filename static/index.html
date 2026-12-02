@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolQuant Desk — Solana LP Planner, DEX Backtester &amp; Perp Funding/Basis Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #060b0f; color: #e2e8f0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .card { background: #0c141b; border: 1px solid #1b2a36; border-radius: 12px; }
+    .tab-btn { transition: all .15s ease; }
+    .tab-btn.active { background: rgba(16, 185, 129, 0.14); border-color: #10b981; color: #34d399; }
+    .input-q { background: #070e14; border: 1px solid #243848; border-radius: 8px; padding: 8px 12px; color: #f8fafc; font-size: 13px; }
+    .input-q:focus { outline: none; border-color: #10b981; }
+    .chip { background: #0e1a24; border: 1px solid #203444; border-radius: 999px; padding: 4px 10px; font-size: 11px; cursor: pointer; transition: border-color .15s; }
+    .chip:hover { border-color: #10b981; color: #34d399; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Top Bar -->
+  <header class="border-b border-slate-800/80 bg-[#081016]/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center font-black text-slate-950 text-lg">Q</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-bold text-white tracking-tight">SolQuant Desk</h1>
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Trading &amp; Financial Markets</span>
+          </div>
+          <p class="text-xs text-slate-400">CLMM LP Position Planner · Survivorship-Free DEX Backtester · Cross-Venue Perp Funding &amp; Basis · CoinGecko API</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs mono">
+        <span id="tierBadge" class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-emerald-300">● Live CoinGecko</span>
+        <span id="clockBadge" class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-400">Loading...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+    <!-- Hero Principle Strip & Navigation -->
+    <section class="card p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div>
+        <div class="text-[11px] uppercase tracking-widest text-emerald-400 mono font-semibold">EXACT QUANT MATH · ZERO MOCK DATA · TRANSPARENT RISK</div>
+        <h2 class="text-xl font-extrabold text-white mt-0.5">Size Liquidity, Stress-Test Execution Friction &amp; Track Perp Carry Dislocations</h2>
+        <p class="text-xs text-slate-400 mt-1">All prices, hourly OHLCV candles, reserves, and perpetual funding rates stream live from CoinGecko Market, Derivatives &amp; Solana Onchain APIs.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="tab-lp" class="tab-btn active px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-semibold">1. CLMM LP Planner</button>
+        <button id="tab-bt" class="tab-btn px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300">2. Survivorship-Free Backtester</button>
+        <button id="tab-deriv" class="tab-btn px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300">3. Perp Funding &amp; Basis</button>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 1: LP POSITION PLANNER ===================== -->
+    <section id="panel-lp" class="space-y-4">
+      <div class="card p-4 space-y-3">
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+          <div class="md:col-span-2">
+            <label class="block text-[11px] text-slate-400 mono mb-1">SOLANA SYMBOL, MINT OR POOL ADDRESS</label>
+            <input id="lpQuery" class="input-q w-full mono" value="SOL" placeholder="SOL, JUP, BONK, RAY, or pool address..." />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mono mb-1">DEPOSIT CAPITAL ($)</label>
+            <input id="lpCapital" type="number" class="input-q w-full mono" value="10000" min="100" step="500" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mono mb-1">CLMM RANGE (±%)</label>
+            <select id="lpRange" class="input-q w-full mono">
+              <option value="10">±10% (Tight CLMM)</option>
+              <option value="25" selected>±25% (Balanced CLMM)</option>
+              <option value="50">±50% (Wide CLMM)</option>
+              <option value="1000">Full Range (x*y=k)</option>
+            </select>
+          </div>
+          <div class="flex gap-2">
+            <div class="w-24">
+              <label class="block text-[11px] text-slate-400 mono mb-1">FEE (BPS)</label>
+              <input id="lpFee" type="number" class="input-q w-full mono" value="30" min="1" max="500" />
+            </div>
+            <button id="runLpBtn" class="flex-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-lg px-3 py-2.5 transition">Run LP Plan</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <span class="text-[11px] text-slate-500 mono">LIVE SOLANA POOLS:</span>
+          <div id="lpQuickChips" class="flex flex-wrap gap-1.5">
+            <button class="chip mono" data-q="SOL">SOL</button>
+            <button class="chip mono" data-q="JUP">JUP</button>
+            <button class="chip mono" data-q="BONK">BONK</button>
+            <button class="chip mono" data-q="RAY">RAY</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="lpLoading" class="card p-6 text-center text-sm text-slate-400 mono">Fetching live Solana pool reserves &amp; 168h CoinGecko OHLCV history...</div>
+
+      <div id="lpOutput" class="hidden space-y-4">
+        <!-- Pool Header + Grade -->
+        <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 id="lpPoolName" class="text-lg font-bold text-white">--</h3>
+              <span id="lpDexBadge" class="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 text-xs mono uppercase">--</span>
+              <span id="lpRiskGrade" class="px-2 py-0.5 rounded text-xs mono font-bold">--</span>
+            </div>
+            <div id="lpPoolMeta" class="text-xs text-slate-400 mono mt-1">--</div>
+          </div>
+          <a id="lpPoolLink" href="#" target="_blank" rel="noreferrer" class="text-xs mono text-emerald-400 hover:underline">View on GeckoTerminal ↗</a>
+        </div>
+
+        <!-- 5 KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">EFFECTIVE CLMM APR</div>
+            <div id="kpiApr" class="text-xl font-extrabold text-emerald-400 mono mt-1">--</div>
+            <div id="kpiBaseApr" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">PROJECTED 30D FEES</div>
+            <div id="kpiFees30" class="text-xl font-extrabold text-white mono mt-1">--</div>
+            <div id="kpiConcMult" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">REALIZED VOL (ANN.)</div>
+            <div id="kpiVol" class="text-xl font-extrabold text-amber-300 mono mt-1">--</div>
+            <div id="kpiInRange" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">CLMM IL AT -30% MOVE</div>
+            <div id="kpiIl30" class="text-xl font-extrabold text-rose-400 mono mt-1">--</div>
+            <div id="kpiIlPlus30" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">BREAK-EVEN (-30% IL)</div>
+            <div id="kpiBreakeven" class="text-xl font-extrabold text-cyan-300 mono mt-1">--</div>
+            <div class="text-[11px] text-slate-400 mono mt-0.5">Days of fees to recover IL</div>
+          </div>
+        </div>
+
+        <!-- Risk Warnings -->
+        <div id="lpWarnings" class="card p-3.5 border-amber-500/30 bg-amber-950/15 space-y-1"></div>
+
+        <!-- Payoff SVG Chart + Scenario Table -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="card p-4 lg:col-span-5 flex flex-col justify-between">
+            <div>
+              <div class="text-xs font-bold text-emerald-400 mono uppercase">30-Day Value Curve: CLMM LP (+Fees) vs HODL</div>
+              <p class="text-[11px] text-slate-400 mt-0.5">Green = LP Value + 30d Fees · Slate dashed = HODL Initial Deposit · Vertical bands = [Pa, Pb]</p>
+            </div>
+            <div id="lpSvgBox" class="mt-3 w-full overflow-hidden"></div>
+          </div>
+          <div class="card p-4 lg:col-span-7 overflow-x-auto">
+            <div class="text-xs font-bold text-slate-200 mono uppercase mb-2">Price Shock Stress Matrix (Exact CLMM vs Full-Range x*y=k IL)</div>
+            <table class="w-full text-xs mono text-right">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-2 text-left">Shock</th>
+                  <th class="py-2">Price</th>
+                  <th class="py-2">Range</th>
+                  <th class="py-2">CLMM IL</th>
+                  <th class="py-2">x*y=k IL</th>
+                  <th class="py-2">LP Val</th>
+                  <th class="py-2">30d Fees</th>
+                  <th class="py-2">Net vs HODL</th>
+                </tr>
+              </thead>
+              <tbody id="lpScenarioBody" class="divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Cross-DEX Peer Pool Comparator -->
+        <div class="card p-4 overflow-x-auto">
+          <div class="text-xs font-bold text-emerald-400 mono uppercase mb-2">Cross-DEX Peer Pool Comparator (Same Token Across Solana Venues)</div>
+          <table class="w-full text-xs mono text-right">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 text-left">Pool Pair</th>
+                <th class="py-2 text-left">DEX</th>
+                <th class="py-2">Spot Price</th>
+                <th class="py-2">Liquidity Reserve</th>
+                <th class="py-2">24h Volume</th>
+                <th class="py-2">Turnover</th>
+                <th class="py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody id="lpPeersBody" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 2: SURVIVORSHIP-FREE DEX BACKTESTER ===================== -->
+    <section id="panel-bt" class="hidden space-y-4">
+      <div class="card p-4 space-y-3">
+        <div class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+          <div class="md:col-span-2">
+            <label class="block text-[11px] text-slate-400 mono mb-1">POOL ADDRESS / TOKEN (INCL. DISTRESSED POOLS)</label>
+            <input id="btQuery" class="input-q w-full mono" value="SOL" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mono mb-1">STRATEGY</label>
+            <select id="btStrategy" class="input-q w-full mono">
+              <option value="sma_crossover">SMA 6/20 Crossover</option>
+              <option value="rsi_mean_reversion">RSI Mean Reversion</option>
+              <option value="donchian_breakout">Donchian 16/8 Breakout</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mono mb-1">TIMEFRAME</label>
+            <select id="btTimeframe" class="input-q w-full mono">
+              <option value="hour" selected>1H Candles (200 bars)</option>
+              <option value="day">1D Candles (120 bars)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mono mb-1">ORDER SIZE ($)</label>
+            <input id="btTradeSize" type="number" class="input-q w-full mono" value="5000" min="50" step="500" />
+          </div>
+          <div class="flex gap-2">
+            <div class="w-20">
+              <label class="block text-[11px] text-slate-400 mono mb-1">FEE BPS</label>
+              <input id="btFee" type="number" class="input-q w-full mono" value="30" min="1" max="500" />
+            </div>
+            <button id="runBtBtn" class="flex-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-lg px-3 py-2.5 transition">Backtest</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <span class="text-[11px] text-slate-500 mono">TEST POOLS (ACTIVE &amp; DISTRESSED):</span>
+          <div id="btQuickChips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+
+      <div id="btLoading" class="card p-6 text-center text-sm text-slate-400 mono">Running zero-lookahead DEX backtest with explicit AMM slippage model...</div>
+
+      <div id="btOutput" class="hidden space-y-4">
+        <div id="btSurvNote" class="card p-3.5 border-cyan-500/30 bg-cyan-950/15 text-xs text-cyan-200 mono"></div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">NET RETURN</div>
+            <div id="btNetRet" class="text-xl font-extrabold mono mt-1">--</div>
+            <div id="btGrossRet" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">BUY &amp; HOLD</div>
+            <div id="btBhRet" class="text-xl font-extrabold mono mt-1">--</div>
+            <div id="btBhDd" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">EXECUTION DRAG</div>
+            <div id="btCostDrag" class="text-xl font-extrabold text-rose-400 mono mt-1">--</div>
+            <div id="btRoundtrip" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">MAX DRAWDOWN</div>
+            <div id="btMaxDd" class="text-xl font-extrabold text-amber-300 mono mt-1">--</div>
+            <div class="text-[11px] text-slate-400 mono mt-0.5">Net equity curve</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">SHARPE (ANN.)</div>
+            <div id="btSharpe" class="text-xl font-extrabold text-white mono mt-1">--</div>
+            <div id="btPf" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">TRADES / WIN %</div>
+            <div id="btTrades" class="text-xl font-extrabold text-white mono mt-1">--</div>
+            <div id="btBars" class="text-[11px] text-slate-400 mono mt-0.5">--</div>
+          </div>
+        </div>
+
+        <div class="card p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <div class="text-xs font-bold text-emerald-400 mono uppercase">Equity Curve: Net of Fees &amp; AMM Slippage vs Gross vs Buy &amp; Hold</div>
+              <div class="text-[11px] text-slate-400 mono">Emerald = Net Strategy · Amber Dashed = Gross (Zero Friction) · Slate = Buy &amp; Hold ($10,000 Base)</div>
+            </div>
+            <div id="btPoolTag" class="text-xs mono text-slate-300">--</div>
+          </div>
+          <div id="btSvgBox" class="w-full overflow-hidden"></div>
+        </div>
+
+        <div class="card p-4 overflow-x-auto">
+          <div class="text-xs font-bold text-slate-200 mono uppercase mb-2">Executed Trade Ledger (Most Recent 25)</div>
+          <table class="w-full text-xs mono text-right">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 text-left">Entry UTC</th>
+                <th class="py-2 text-left">Exit UTC</th>
+                <th class="py-2">Entry Price</th>
+                <th class="py-2">Exit Price</th>
+                <th class="py-2">Gross %</th>
+                <th class="py-2">Fee+Slip Drag</th>
+                <th class="py-2">Net %</th>
+              </tr>
+            </thead>
+            <tbody id="btTradeBody" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 3: PERP FUNDING & BASIS MONITOR ===================== -->
+    <section id="panel-deriv" class="hidden space-y-4">
+      <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs mono text-slate-400">FILTER ASSET / VENUE:</span>
+          <input id="derivFilter" class="input-q mono w-44" placeholder="SOL, BTC, ETH, Binance..." />
+          <button id="runDerivBtn" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-lg px-3.5 py-2 transition">Filter Live</button>
+          <button class="chip mono deriv-chip" data-a="">ALL</button>
+          <button class="chip mono deriv-chip" data-a="SOL">SOL</button>
+          <button class="chip mono deriv-chip" data-a="BTC">BTC</button>
+          <button class="chip mono deriv-chip" data-a="ETH">ETH</button>
+          <button class="chip mono deriv-chip" data-a="XRP">XRP</button>
+        </div>
+        <div class="text-xs mono text-slate-400">Source: CoinGecko <span class="text-emerald-400">/api/v3/derivatives</span></div>
+      </div>
+
+      <div id="derivLoading" class="card p-6 text-center text-sm text-slate-400 mono">Streaming live cross-venue perpetual funding rates &amp; open interest...</div>
+
+      <div id="derivOutput" class="hidden space-y-4">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">TRACKED PERP CONTRACTS</div>
+            <div id="dCount" class="text-xl font-extrabold text-white mono mt-1">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">AGGREGATE OPEN INTEREST</div>
+            <div id="dOi" class="text-xl font-extrabold text-emerald-400 mono mt-1">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">24H PERP VOLUME</div>
+            <div id="dVol" class="text-xl font-extrabold text-cyan-300 mono mt-1">--</div>
+          </div>
+          <div class="card p-3.5">
+            <div class="text-[11px] text-slate-400 mono">MEAN ANNUALIZED FUNDING</div>
+            <div id="dAvgFr" class="text-xl font-extrabold text-amber-300 mono mt-1">--</div>
+          </div>
+        </div>
+
+        <!-- Alerts + Cross-Venue Arb Spreads -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="card p-4 space-y-2">
+            <div class="text-xs font-bold text-amber-400 mono uppercase">Funding &amp; Spot-Basis Divergence Alerts</div>
+            <div id="dAlerts" class="space-y-1.5 text-xs mono text-slate-200"></div>
+          </div>
+          <div class="card p-4 space-y-2">
+            <div class="text-xs font-bold text-emerald-400 mono uppercase">Cross-Venue Funding Rate Arbitrage Spreads</div>
+            <div id="dArbs" class="space-y-2 text-xs mono"></div>
+          </div>
+        </div>
+
+        <!-- Perp Ticker Table -->
+        <div class="card p-4 overflow-x-auto">
+          <div class="text-xs font-bold text-slate-200 mono uppercase mb-2">Live Perpetual Contracts (Sorted by Open Interest)</div>
+          <table class="w-full text-xs mono text-right">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 text-left">Exchange</th>
+                <th class="py-2 text-left">Contract</th>
+                <th class="py-2">Mark Price</th>
+                <th class="py-2">Index</th>
+                <th class="py-2">8h Funding</th>
+                <th class="py-2">Ann. Funding</th>
+                <th class="py-2">Basis %</th>
+                <th class="py-2">Open Interest</th>
+                <th class="py-2 text-left pl-3">Signal</th>
+              </tr>
+            </thead>
+            <tbody id="dTickerBody" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const fmtUsd = (v) => {
+      if (v === null || v === undefined || Number.isNaN(v)) return 'N/A';
+      const a = Math.abs(v);
+      const s = v < 0 ? '-' : '';
+      if (a === 0) return '$0.00';
+      if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(2)}B`;
+      if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(2)}M`;
+      if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
+      if (a >= 1) return `${s}$${a.toFixed(2)}`;
+      if (a >= 0.0001) return `${s}$${a.toFixed(5)}`;
+      return `${s}$${a.toFixed(7)}`;
+    };
+    const fmtPct = (v, d = 2) => (v === null || v === undefined) ? 'N/A' : `${v >= 0 ? '+' : ''}${Number(v).toFixed(d)}%`;
+    const fmtTs = (ts) => new Date(ts * 1000).toISOString().slice(5, 16).replace('T', ' ');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+    let btLoaded = false;
+    let derivLoaded = false;
+
+    function switchTab(name) {
+      ['lp', 'bt', 'deriv'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== name);
+        const btn = document.getElementById(`tab-${t}`);
+        btn.classList.toggle('active', t === name);
+        btn.classList.toggle('text-slate-300', t !== name);
+      });
+      if (name === 'bt' && !btLoaded) { btLoaded = true; loadBacktest(); }
+      if (name === 'deriv' && !derivLoaded) { derivLoaded = true; loadDerivatives(); }
+    }
+
+    document.getElementById('tab-lp').onclick = () => switchTab('lp');
+    document.getElementById('tab-bt').onclick = () => switchTab('bt');
+    document.getElementById('tab-deriv').onclick = () => switchTab('deriv');
+
+    async function loadFeaturedPools() {
+      try {
+        const res = await fetch('/api/pools');
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById('tierBadge').textContent = data.data_tier === 'coingecko_pro' ? '● CoinGecko Pro' : '● CoinGecko Live';
+        document.getElementById('clockBadge').textContent = data.generated_at_utc;
+
+        const lpChips = document.getElementById('lpQuickChips');
+        const btChips = document.getElementById('btQuickChips');
+        const majors = ['SOL', 'JUP', 'BONK', 'RAY'];
+        lpChips.innerHTML = majors.map(m => `<button class="chip mono" data-q="${m}">${m}</button>`).join('');
+        btChips.innerHTML = majors.map(m => `<button class="chip mono" data-q="${m}">${m}</button>`).join('');
+
+        // Add live RWA & distressed / trending Solana pools directly from CoinGecko
+        const specials = [];
+        const rwa = data.pools.find(p => p.is_tokenized_rwa);
+        const dist = data.pools.find(p => p.is_distressed);
+        if (rwa) specials.push({ pool: rwa, tag: 'RWA' });
+        if (dist) specials.push({ pool: dist, tag: 'DISTRESSED' });
+        data.pools.slice(0, 3).forEach(p => {
+          if (!specials.some(x => x.pool.pool_address === p.pool_address)) specials.push({ pool: p, tag: p.dex.toUpperCase().slice(0, 7) });
+        });
+
+        specials.slice(0, 4).forEach(({ pool, tag }) => {
+          const col = tag === 'DISTRESSED' ? 'text-rose-300' : (tag === 'RWA' ? 'text-amber-300' : 'text-emerald-300');
+          const html = `<button class="chip mono ${col}" data-q="${esc(pool.pool_address)}">${esc(pool.name.slice(0, 18))} [${esc(tag)}]</button>`;
+          lpChips.insertAdjacentHTML('beforeend', html);
+          btChips.insertAdjacentHTML('beforeend', html);
+        });
+
+        lpChips.querySelectorAll('button').forEach(b => b.onclick = () => {
+          document.getElementById('lpQuery').value = b.dataset.q;
+          loadLpPlan();
+        });
+        btChips.querySelectorAll('button').forEach(b => b.onclick = () => {
+          document.getElementById('btQuery').value = b.dataset.q;
+          loadBacktest();
+        });
+      } catch (e) { console.error(e); }
+    }
+
+    function renderLpSvg(d) {
+      const W = 500, H = 260, pad = { l: 54, r: 18, t: 18, b: 32 };
+      const rows = d.scenarios;
+      const xs = rows.map(r => r.shock_pct);
+      const lpYs = rows.map(r => r.lp_position_value_usd + r.projected_30d_fees_usd);
+      const hYs = rows.map(r => r.hodl_value_usd);
+      const allY = [...lpYs, ...hYs];
+      const minY = Math.min(...allY) * 0.94;
+      const maxY = Math.max(...allY) * 1.05;
+      const sx = x => pad.l + ((x - (-50)) / 150) * (W - pad.l - pad.r);
+      const sy = y => H - pad.b - ((y - minY) / Math.max(1, maxY - minY)) * (H - pad.t - pad.b);
+
+      const lpPath = rows.map((r, i) => `${i === 0 ? 'M' : 'L'}${sx(r.shock_pct).toFixed(1)},${sy(lpYs[i]).toFixed(1)}`).join(' ');
+      const hPath = rows.map((r, i) => `${i === 0 ? 'M' : 'L'}${sx(r.shock_pct).toFixed(1)},${sy(hYs[i]).toFixed(1)}`).join(' ');
+      const loShock = Math.max(-50, ((d.lower_price / d.pool.price_usd) - 1) * 100);
+      const hiShock = Math.min(100, ((d.upper_price / d.pool.price_usd) - 1) * 100);
+
+      const xTicks = [-50, -30, 0, 30, 100].map(v =>
+        `<text x="${sx(v).toFixed(1)}" y="${H - 10}" fill="#94a3b8" font-size="10" text-anchor="middle" font-family="ui-monospace">${v >= 0 ? '+' : ''}${v}%</text>`
+      ).join('');
+
+      document.getElementById('lpSvgBox').innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto bg-[#070e14] rounded-lg border border-slate-800">
+          <rect x="${sx(loShock).toFixed(1)}" y="${pad.t}" width="${Math.max(4, sx(hiShock) - sx(loShock)).toFixed(1)}" height="${H - pad.t - pad.b}" fill="rgba(16,185,129,0.09)" />
+          <line x1="${sx(0).toFixed(1)}" y1="${pad.t}" x2="${sx(0).toFixed(1)}" y2="${H - pad.b}" stroke="#334155" stroke-dasharray="3,3" />
+          <path d="${hPath}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5,4" />
+          <path d="${lpPath}" fill="none" stroke="#10b981" stroke-width="3" />
+          ${rows.map((r, i) => `<circle cx="${sx(r.shock_pct).toFixed(1)}" cy="${sy(lpYs[i]).toFixed(1)}" r="3.5" fill="#34d399" />`).join('')}
+          <text x="${pad.l - 6}" y="${pad.t + 8}" fill="#94a3b8" font-size="10" text-anchor="end" font-family="ui-monospace">${fmtUsd(maxY)}</text>
+          <text x="${pad.l - 6}" y="${H - pad.b}" fill="#94a3b8" font-size="10" text-anchor="end" font-family="ui-monospace">${fmtUsd(minY)}</text>
+          ${xTicks}
+        </svg>`;
+    }
+
+    async function loadLpPlan() {
+      const q = encodeURIComponent(document.getElementById('lpQuery').value.trim() || 'SOL');
+      const cap = document.getElementById('lpCapital').value || 10000;
+      const rng = document.getElementById('lpRange').value || 25;
+      const fee = document.getElementById('lpFee').value || 30;
+
+      document.getElementById('lpLoading').classList.remove('hidden');
+      document.getElementById('lpLoading').textContent = 'Computing exact CLMM Impermanent Loss & 168h realized volatility from live CoinGecko candles...';
+      document.getElementById('lpOutput').classList.add('hidden');
+
+      try {
+        const res = await fetch(`/api/lp/plan?query=${q}&capital_usd=${cap}&range_pct=${rng}&fee_bps=${fee}`);
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || `HTTP ${res.status}`);
+
+        document.getElementById('clockBadge').textContent = d.generated_at_utc;
+        document.getElementById('lpPoolName').textContent = d.pool.name;
+        document.getElementById('lpDexBadge').textContent = d.pool.dex;
+        const gEl = document.getElementById('lpRiskGrade');
+        gEl.textContent = d.risk_grade;
+        gEl.className = 'px-2 py-0.5 rounded text-xs mono font-bold ' + (
+          d.risk_grade === 'INSTITUTIONAL' ? 'bg-emerald-500/20 text-emerald-300' :
+          d.risk_grade === 'MODERATE RISK' ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300'
+        );
+        document.getElementById('lpPoolMeta').textContent =
+          `Spot ${fmtUsd(d.pool.price_usd)} · Bounds [${fmtUsd(d.lower_price)}, ${fmtUsd(d.upper_price)}] · Reserve ${fmtUsd(d.pool.reserve_usd)} · 24h Vol ${fmtUsd(d.pool.volume_24h_usd)} · ${d.candles_used}h OHLCV`;
+        document.getElementById('lpPoolLink').href = d.pool.geckoterminal_url;
+
+        document.getElementById('kpiApr').textContent = `${d.effective_clmm_fee_apr_pct.toFixed(1)}%`;
+        document.getElementById('kpiBaseApr').textContent = `Base full-range: ${d.base_fee_apr_pct.toFixed(1)}%`;
+        document.getElementById('kpiFees30').textContent = fmtUsd(d.projected_30d_fees_usd);
+        document.getElementById('kpiConcMult').textContent = `Efficiency: ${d.concentration_multiplier.toFixed(2)}x`;
+        document.getElementById('kpiVol').textContent = `${d.realized_vol_annual_pct.toFixed(1)}%`;
+        document.getElementById('kpiInRange').textContent = `Historical in-range: ${d.historical_in_range_pct.toFixed(1)}%`;
+        document.getElementById('kpiIl30').textContent = fmtPct(d.il_at_minus_30_pct, 2);
+        document.getElementById('kpiIlPlus30').textContent = `At +30% move: ${fmtPct(d.il_at_plus_30_pct, 2)}`;
+        document.getElementById('kpiBreakeven').textContent = d.breakeven_days_vs_30pct_move ? `${d.breakeven_days_vs_30pct_move}d` : 'N/A';
+
+        document.getElementById('lpWarnings').innerHTML =
+          `<div class="text-[11px] font-bold text-amber-400 mono uppercase">Transparent Risk Disclosures</div>` +
+          d.risk_warnings.map(w => `<div class="text-xs text-amber-100/90">• ${esc(w)}</div>`).join('');
+
+        renderLpSvg(d);
+
+        document.getElementById('lpScenarioBody').innerHTML = d.scenarios.map(s => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-2 text-left font-bold ${s.shock_pct < 0 ? 'text-rose-400' : s.shock_pct > 0 ? 'text-emerald-400' : 'text-white'}">${fmtPct(s.shock_pct, 0)}</td>
+            <td class="py-2">${fmtUsd(s.shocked_price)}</td>
+            <td class="py-2">${s.in_range ? '<span class="text-emerald-400">IN</span>' : '<span class="text-rose-400">OUT</span>'}</td>
+            <td class="py-2 text-rose-300">${fmtPct(s.clmm_il_pct, 2)}</td>
+            <td class="py-2 text-slate-400">${fmtPct(s.full_range_il_pct, 2)}</td>
+            <td class="py-2">${fmtUsd(s.lp_position_value_usd)}</td>
+            <td class="py-2 text-emerald-300">+${fmtUsd(s.projected_30d_fees_usd)}</td>
+            <td class="py-2 font-bold ${s.net_30d_vs_hodl_usd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(s.net_30d_vs_hodl_usd)}</td>
+          </tr>
+        `).join('');
+
+        document.getElementById('lpPeersBody').innerHTML = d.peer_pools.map(p => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-2 text-left text-white font-semibold">${esc(p.name)}</td>
+            <td class="py-2 text-left text-emerald-300 uppercase">${esc(p.dex)}</td>
+            <td class="py-2">${fmtUsd(p.price_usd)}</td>
+            <td class="py-2">${fmtUsd(p.reserve_usd)}</td>
+            <td class="py-2">${fmtUsd(p.volume_24h_usd)}</td>
+            <td class="py-2">${p.turnover_24h.toFixed(1)}x</td>
+            <td class="py-2"><button class="chip mono text-emerald-300 peer-btn" data-addr="${esc(p.pool_address)}">Plan</button></td>
+          </tr>
+        `).join('');
+
+        document.querySelectorAll('.peer-btn').forEach(b => b.onclick = () => {
+          document.getElementById('lpQuery').value = b.dataset.addr;
+          loadLpPlan();
+        });
+
+        document.getElementById('lpLoading').classList.add('hidden');
+        document.getElementById('lpOutput').classList.remove('hidden');
+      } catch (err) {
+        document.getElementById('lpLoading').textContent = `Error: ${err.message}`;
+      }
+    }
+
+    function renderBtSvg(d) {
+      const W = 920, H = 260, pad = { l: 64, r: 20, t: 18, b: 30 };
+      const pts = d.equity_curve;
+      const allY = pts.flatMap(p => [p.net_equity, p.gross_equity, p.buy_hold_equity]);
+      const minY = Math.min(...allY) * 0.97;
+      const maxY = Math.max(...allY) * 1.03;
+      const sx = i => pad.l + (i / Math.max(1, pts.length - 1)) * (W - pad.l - pad.r);
+      const sy = y => H - pad.b - ((y - minY) / Math.max(1, maxY - minY)) * (H - pad.t - pad.b);
+
+      const mkPath = fn => pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(i).toFixed(1)},${sy(fn(p)).toFixed(1)}`).join(' ');
+      const baseLineY = sy(d.capital_usd).toFixed(1);
+
+      document.getElementById('btSvgBox').innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto bg-[#070e14] rounded-lg border border-slate-800">
+          <line x1="${pad.l}" y1="${baseLineY}" x2="${W - pad.r}" y2="${baseLineY}" stroke="#1e293b" stroke-dasharray="4,4" />
+          <path d="${mkPath(p => p.buy_hold_equity)}" fill="none" stroke="#64748b" stroke-width="1.8" />
+          <path d="${mkPath(p => p.gross_equity)}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5,4" />
+          <path d="${mkPath(p => p.net_equity)}" fill="none" stroke="#10b981" stroke-width="2.8" />
+          <text x="${pad.l - 8}" y="${pad.t + 8}" fill="#94a3b8" font-size="11" text-anchor="end" font-family="ui-monospace">${fmtUsd(maxY)}</text>
+          <text x="${pad.l - 8}" y="${H - pad.b}" fill="#94a3b8" font-size="11" text-anchor="end" font-family="ui-monospace">${fmtUsd(minY)}</text>
+          <text x="${pad.l}" y="${H - 8}" fill="#94a3b8" font-size="10" font-family="ui-monospace">${fmtTs(pts[0].timestamp)} UTC</text>
+          <text x="${W - pad.r}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="end" font-family="ui-monospace">${fmtTs(pts[pts.length - 1].timestamp)} UTC</text>
+        </svg>`;
+    }
+
+    async function loadBacktest() {
+      const q = encodeURIComponent(document.getElementById('btQuery').value.trim() || 'SOL');
+      const strat = document.getElementById('btStrategy').value;
+      const tf = document.getElementById('btTimeframe').value;
+      const size = document.getElementById('btTradeSize').value || 5000;
+      const fee = document.getElementById('btFee').value || 30;
+
+      document.getElementById('btLoading').classList.remove('hidden');
+      document.getElementById('btLoading').textContent = 'Running survivorship-free DEX backtest on live CoinGecko OHLCV...';
+      document.getElementById('btOutput').classList.add('hidden');
+
+      try {
+        const res = await fetch(`/api/backtest?query=${q}&strategy=${strat}&timeframe=${tf}&capital_usd=10000&trade_size_usd=${size}&fee_bps=${fee}`);
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || `HTTP ${res.status}`);
+
+        document.getElementById('btSurvNote').textContent = d.survivorship_note;
+        const netEl = document.getElementById('btNetRet');
+        netEl.textContent = fmtPct(d.net_return_pct);
+        netEl.className = `text-xl font-extrabold mono mt-1 ${d.net_return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+        document.getElementById('btGrossRet').textContent = `Gross (no slip): ${fmtPct(d.gross_return_pct)}`;
+
+        const bhEl = document.getElementById('btBhRet');
+        bhEl.textContent = fmtPct(d.buy_hold_return_pct);
+        bhEl.className = `text-xl font-extrabold mono mt-1 ${d.buy_hold_return_pct >= 0 ? 'text-cyan-300' : 'text-rose-400'}`;
+        document.getElementById('btBhDd').textContent = `B&H Max DD: -${d.buy_hold_max_drawdown_pct.toFixed(1)}%`;
+
+        document.getElementById('btCostDrag').textContent = `-${fmtUsd(d.total_cost_drag_usd)}`;
+        document.getElementById('btRoundtrip').textContent = `${d.roundtrip_cost_bps.toFixed(1)} bps RT (${d.estimated_amm_slippage_bps.toFixed(1)} slip)`;
+        document.getElementById('btMaxDd').textContent = `-${d.max_drawdown_pct.toFixed(2)}%`;
+        document.getElementById('btSharpe').textContent = d.sharpe_annualized.toFixed(2);
+        document.getElementById('btPf').textContent = `Profit Factor: ${d.profit_factor ?? 'N/A'}`;
+        document.getElementById('btTrades').textContent = `${d.total_trades} (${d.win_rate_pct.toFixed(0)}%)`;
+        document.getElementById('btBars').textContent = `${d.candles_count} live ${d.timeframe} bars`;
+        document.getElementById('btPoolTag').textContent = `${d.pool.name} (${d.pool.dex.toUpperCase()}) · Reserve ${fmtUsd(d.pool.reserve_usd)}`;
+
+        renderBtSvg(d);
+
+        document.getElementById('btTradeBody').innerHTML = d.trades.length
+          ? d.trades.slice(-25).reverse().map(t => `
+            <tr class="hover:bg-slate-900/60">
+              <td class="py-1.5 text-left text-slate-300">${fmtTs(t.entry_ts)}</td>
+              <td class="py-1.5 text-left text-slate-300">${fmtTs(t.exit_ts)}</td>
+              <td class="py-1.5">${fmtUsd(t.entry_price)}</td>
+              <td class="py-1.5">${fmtUsd(t.exit_price)}</td>
+              <td class="py-1.5 ${t.gross_return_pct >= 0 ? 'text-amber-300' : 'text-rose-300'}">${fmtPct(t.gross_return_pct)}</td>
+              <td class="py-1.5 text-rose-400">-${t.cost_drag_pct.toFixed(2)}%</td>
+              <td class="py-1.5 font-bold ${t.net_return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtPct(t.net_return_pct)}</td>
+            </tr>`).join('')
+          : `<tr><td colspan="7" class="py-4 text-center text-slate-500">No round-trip signals triggered on this window.</td></tr>`;
+
+        document.getElementById('btLoading').classList.add('hidden');
+        document.getElementById('btOutput').classList.remove('hidden');
+      } catch (err) {
+        document.getElementById('btLoading').textContent = `Error: ${err.message}`;
+      }
+    }
+
+    async function loadDerivatives() {
+      const asset = encodeURIComponent(document.getElementById('derivFilter').value.trim());
+      document.getElementById('derivLoading').classList.remove('hidden');
+      document.getElementById('derivOutput').classList.add('hidden');
+      try {
+        const res = await fetch(`/api/derivatives?asset=${asset}`);
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || `HTTP ${res.status}`);
+
+        document.getElementById('dCount').textContent = d.total_contracts;
+        document.getElementById('dOi').textContent = fmtUsd(d.total_open_interest_usd);
+        document.getElementById('dVol').textContent = fmtUsd(d.total_volume_24h_usd);
+        document.getElementById('dAvgFr').textContent = fmtPct(d.avg_funding_annual_pct, 2) + ' APR';
+
+        document.getElementById('dAlerts').innerHTML = d.divergence_alerts
+          .map(a => `<div class="p-2 rounded bg-slate-900/80 border border-slate-800">${esc(a)}</div>`).join('');
+
+        document.getElementById('dArbs').innerHTML = d.arb_opportunities.length
+          ? d.arb_opportunities.slice(0, 4).map(o => `
+            <div class="p-2.5 rounded bg-emerald-950/20 border border-emerald-500/25">
+              <div class="flex justify-between font-bold">
+                <span class="text-white">${esc(o.asset)} Cross-Venue Carry</span>
+                <span class="text-emerald-400">+${o.annualized_spread_pct.toFixed(1)}% APR Spread</span>
+              </div>
+              <div class="text-[11px] text-slate-300 mt-1">${esc(o.note)}</div>
+            </div>`).join('')
+          : `<div class="text-slate-400">Funding rates tightly aligned across tracked venues (spread &lt; 2% APR).</div>`;
+
+        document.getElementById('dTickerBody').innerHTML = d.tickers.map(t => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-2 text-left text-slate-300">${esc(t.market)}</td>
+            <td class="py-2 text-left font-bold text-white">${esc(t.symbol)}</td>
+            <td class="py-2">${fmtUsd(t.price)}</td>
+            <td class="py-2 text-slate-400">${fmtUsd(t.index_price)}</td>
+            <td class="py-2 ${t.funding_rate_8h_pct >= 0 ? 'text-emerald-300' : 'text-rose-400'}">${fmtPct(t.funding_rate_8h_pct, 4)}</td>
+            <td class="py-2 font-bold ${t.funding_rate_annual_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtPct(t.funding_rate_annual_pct, 1)}</td>
+            <td class="py-2 ${Math.abs(t.basis_pct) >= 0.2 ? 'text-amber-300 font-bold' : 'text-slate-300'}">${fmtPct(t.basis_pct, 3)}</td>
+            <td class="py-2">${fmtUsd(t.open_interest_usd)}</td>
+            <td class="py-2 text-left pl-3"><span class="px-1.5 py-0.5 rounded text-[10px] ${t.signal === 'NEUTRAL' ? 'bg-slate-800 text-slate-400' : 'bg-amber-500/20 text-amber-300'}">${esc(t.signal)}</span></td>
+          </tr>`).join('');
+
+        document.getElementById('derivLoading').classList.add('hidden');
+        document.getElementById('derivOutput').classList.remove('hidden');
+      } catch (err) {
+        document.getElementById('derivLoading').textContent = `Error: ${err.message}`;
+      }
+    }
+
+    document.getElementById('runLpBtn').onclick = loadLpPlan;
+    document.getElementById('runBtBtn').onclick = loadBacktest;
+    document.getElementById('runDerivBtn').onclick = loadDerivatives;
+    document.querySelectorAll('.deriv-chip').forEach(b => b.onclick = () => {
+      document.getElementById('derivFilter').value = b.dataset.a;
+      loadDerivatives();
+    });
+
+    (async () => {
+      await loadFeaturedPools();
+      await loadLpPlan();
+    })();
+  </script>
+</body>
+</html>
